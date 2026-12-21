@@ -25,6 +25,8 @@ export {
   envLoaderPlugin,
   buildScorerPlugin,
   viteAssetsPlugin,
+  cssToCdnPlugin,
+  postcssShadowDomTailwindPlugin,
   wrapPlugin,
 } from './plugins/index';
 

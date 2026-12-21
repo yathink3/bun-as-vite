@@ -19,6 +19,8 @@ export default defineConfig({
         'plugins/publicCssManage': resolve(import.meta.dirname, 'src/plugins/publicCssManage.ts'),
         'plugins/buildLogModifier': resolve(import.meta.dirname, 'src/plugins/buildLogModifier.ts'),
         'plugins/viteAssets': resolve(import.meta.dirname, 'src/plugins/viteAssets.ts'),
+        'plugins/cssToCdn': resolve(import.meta.dirname, 'src/plugins/cssToCdn.ts'),
+        'plugins/postcssShadowDom': resolve(import.meta.dirname, 'src/plugins/postcssShadowDom.ts'),
         cli: resolve(import.meta.dirname, 'src/cli.ts'),
       },
       formats: ['es'],

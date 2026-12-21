@@ -13,6 +13,8 @@
  * - Legacy Vite/CRA configuration (`legacyConfigPlugin` / `legacyConfig`)
  * - Public CSS management (`publicCssManagePlugin` / `publicCssManage`)
  * - Vite asset query imports (`viteAssetsPlugin` / `viteAssets`)
+ * - CDN stylesheet rewriting (`cssToCdnPlugin` / `csstoCdn`)
+ * - Shadow DOM Tailwind PostCSS transform (`postcssShadowDomTailwindPlugin` / `postcssShadowDom`)
  * - Config creation & plugin wrapping helpers (`createBunConfig`, `wrapPlugin`)
  *
  * @module plugins
@@ -35,5 +37,11 @@ export { default as buildLogModifierPlugin, buildLogModifierPlugin as buildLogMo
 export { default as legacyConfigPlugin, legacyConfigPlugin as legacyConfig } from './legacyConfig';
 export { default as publicCssManagePlugin, publicCssManagePlugin as publicCssManage, type PublicCssManageOptions } from './publicCssManage';
 export { default as viteAssetsPlugin, viteAssetsPlugin as viteAssets, type ViteAssetsPluginOptions } from './viteAssets';
+export { default as cssToCdnPlugin, cssToCdnPlugin as csstoCdn, type CssToCdnOptions } from './cssToCdn';
+export {
+  default as postcssShadowDomTailwindPlugin,
+  postcssShadowDomTailwindPlugin as postcssShadowDom,
+  type PostcssShadowDomOptions,
+} from './postcssShadowDom';
 export { createBunConfig, wrapPlugin } from './shims';
 

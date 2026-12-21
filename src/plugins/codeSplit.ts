@@ -20,9 +20,13 @@ export interface CodeSplitPluginOptions {
    */
   groups?: CodeSplitGroup[];
   /**
-   * Alternative codeSplitting object structure ({ groups: CodeSplitGroup[] }).
+   * Optional configuration for inlining small chunks (parity with `vite-plugins-library` / Rolldown `codeSplitting`).
    */
-  codeSplitting?: { groups?: CodeSplitGroup[] };
+  inlineChunks?: boolean | { maxSize?: number; [key: string]: any };
+  /**
+   * Additional Vite/Rolldown `codeSplitting` options accepted at the top level.
+   */
+  [key: string]: any;
 }
 
 // ─── Plugin ───────────────────────────────────────────────────────────────────
@@ -49,7 +53,7 @@ export interface CodeSplitPluginOptions {
  * bindings in shared chunks ("Export '$X' is not defined in module") under
  * minification due to how Bun handles namespace imports across multiple
  *
- * @param options Plugin configuration options (groups, codeSplitting).
+ * @param options Top-level codeSplitting options (`groups`, `inlineChunks`, etc.).
  * @returns Bun-as-Vite code splitting plugin.
  *
  * @example
@@ -63,7 +67,7 @@ export interface CodeSplitPluginOptions {
  * ```
  */
 export function codeSplitPlugin(options: CodeSplitPluginOptions = {}): BavPlugin {
-  const groups: CodeSplitGroup[] = options.groups || options.codeSplitting?.groups || [];
+  const { groups = [] } = options;
 
   return {
     name: 'bav:code-split',
