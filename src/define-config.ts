@@ -523,23 +523,55 @@ export async function runBuild(resolvedConfig: ResolvedConfig): Promise<void> {
     const ep = findAppEntryPoint(buildResult.outputs, resolvedConfig.codeSplitGroups);
 
     const cssReplacements: Record<string, string> = {};
-    if (typeof resolvedConfig.cssTransform === 'function') {
-      const linkRegex = /<link[^>]*rel=["']stylesheet["'][^>]*href=["'](\/src\/[^"']+\.css)["'][^>]*\/?>/gi;
-      let match: RegExpExecArray | null;
-      while ((match = linkRegex.exec(html)) !== null) {
-        const href = match[1];
-        const cssFilePath = path.resolve(root, href.replace(/^\//, ''));
-        if (!fs.existsSync(cssFilePath)) continue;
-        const rawCss = await Bun.file(cssFilePath).text();
+    const linkRegex = /<link[^>]*rel=["']stylesheet["'][^>]*href=["'](\/src\/[^"']+\.css)["'][^>]*\/?>/gi;
+    let match: RegExpExecArray | null;
+    while ((match = linkRegex.exec(html)) !== null) {
+      const href = match[1];
+      const cssFilePath = path.resolve(root, href.replace(/^\//, ''));
+      const cssFile = Bun.file(cssFilePath);
+      if (!(await cssFile.exists())) continue;
+      const rawCss = await cssFile.text();
+      let finalCss = rawCss;
+      if (typeof resolvedConfig.cssTransform === 'function') {
         const compiled = await resolvedConfig.cssTransform(rawCss, cssFilePath);
-        const finalCss = typeof compiled === 'string' ? compiled : rawCss;
-        const hash = new Bun.CryptoHasher('sha256').update(finalCss).digest('hex').slice(0, 8);
-        const baseName = path.basename(cssFilePath, '.css');
-        const cssRelPath = `assets/${baseName}-${hash}.css`;
-        const cssOutPath = path.join(outDir, cssRelPath);
-        await Bun.write(cssOutPath, finalCss);
-        cssReplacements[href] = `/${cssRelPath}`;
+        if (typeof compiled === 'string') finalCss = compiled;
       }
+      try {
+        const minifyRes = await Bun.build({
+          entrypoints: [cssFilePath],
+          minify: true,
+          plugins: [
+            {
+              name: 'bav:html-css-minify',
+              setup(build) {
+                build.onLoad({ filter: /.*/ }, (args) => {
+                  if (args.path === cssFilePath) {
+                    return { contents: finalCss, loader: 'css' };
+                  }
+                });
+                build.onResolve({ filter: /.*/ }, (args) => {
+                  const kind = args.kind as string;
+                  if (kind === 'url-token' || (!args.path.endsWith('.css') && !kind.startsWith('entry-point'))) {
+                    return { path: args.path, external: true };
+                  }
+                });
+              },
+            },
+          ],
+        });
+        if (minifyRes.success && minifyRes.outputs?.[0]) {
+          const minified = await minifyRes.outputs[0].text();
+          if (minified) finalCss = minified;
+        }
+      } catch (err: any) {
+        logBox(`[bun-as-vite:build] Could not minify ${href}: ${err.message}`, 'warn');
+      }
+      const hash = new Bun.CryptoHasher('sha256').update(finalCss).digest('hex').slice(0, 8);
+      const baseName = path.basename(cssFilePath, '.css');
+      const cssRelPath = `assets/${baseName}-${hash}.css`;
+      const cssOutPath = path.join(outDir, cssRelPath);
+      await Bun.write(cssOutPath, finalCss);
+      cssReplacements[href] = `/${cssRelPath}`;
     }
 
     const entryJs = ep ? '/' + path.relative(outDir, ep.path).replace(/\\/g, '/') : '/index.js';
