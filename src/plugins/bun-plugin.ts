@@ -260,7 +260,7 @@ export function bunAsVite(options: BunAsViteOptions = {}): BunPlugin {
       // ── 2. CSS injection hook ──────────────────────────────────────────────
       if (injectCss) {
         build.onLoad({ filter: /\.css$/ }, async (args) => {
-          let rawCss = await fs.promises.readFile(args.path, 'utf-8');
+          let rawCss = await Bun.file(args.path).text();
 
           // Optional transform hook (Tailwind, PostCSS, …)
           if (typeof cssTransform === 'function') {

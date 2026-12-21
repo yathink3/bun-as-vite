@@ -1,7 +1,5 @@
 import path from 'path';
 import fs from 'fs';
-import crypto from 'crypto';
-import zlib from 'zlib';
 import type { BunPlugin } from 'bun';
 import { MIME_TYPES } from './utils/mime';
 import { resolveStaticAsset } from './utils/assets';
@@ -371,40 +369,27 @@ function findAppEntryPoint(outputs: any[], groups: CodeSplitGroup[] = []): any {
  * Gzip sizes are computed in parallel for speed.
  */
 async function logBuildOutputs(outDir: string): Promise<void> {
-  // ── 1. Collect all non-map files recursively ──────────────────────────────
+  // ── 1. Collect all non-map files recursively using native Bun.Glob ────────
   const filePaths: string[] = [];
-
-  function walk(dir: string): void {
-    if (!fs.existsSync(dir)) return;
-    for (const entry of fs.readdirSync(dir)) {
-      const full = path.join(dir, entry);
-      try {
-        const stat = fs.statSync(full);
-        if (stat.isDirectory()) {
-          walk(full);
-        } else if (path.extname(full).toLowerCase() !== '.map') {
-          filePaths.push(full);
-        }
-      } catch {}
+  if (fs.existsSync(outDir)) {
+    const glob = new Bun.Glob('**/*');
+    for await (const rel of glob.scan({ cwd: outDir, onlyFiles: true })) {
+      if (path.extname(rel).toLowerCase() !== '.map') {
+        filePaths.push(path.join(outDir, rel));
+      }
     }
   }
-  walk(outDir);
 
   if (filePaths.length === 0) return;
 
-  // ── 2. Read + gzip all files in parallel ──────────────────────────────────
-  const gzipAsync = (buf: Buffer): Promise<number> =>
-    new Promise((resolve) => {
-      zlib.gzip(buf, { level: 9 }, (_, result) => resolve(result?.byteLength ?? 0));
-    });
-
+  // ── 2. Read + gzip all files in parallel using native Bun APIs ────────────
   const fileData = await Promise.all(
     filePaths.map(async (filePath) => {
       try {
-        const raw   = fs.readFileSync(filePath);
+        const raw = await Bun.file(filePath).bytes();
         const bytes = raw.byteLength;
-        const gzip  = await gzipAsync(raw);
-        const rel   = path.relative(outDir, filePath).replace(/\\/g, '/');
+        const gzip = Bun.gzipSync(raw, { level: 9 }).byteLength;
+        const rel = path.relative(outDir, filePath).replace(/\\/g, '/');
         return { rel, bytes, gzip };
       } catch {
         return null;
@@ -534,7 +519,7 @@ export async function runBuild(resolvedConfig: ResolvedConfig): Promise<void> {
 
   const indexHtmlPath = path.resolve(root, 'index.html');
   if (fs.existsSync(indexHtmlPath)) {
-    let html = fs.readFileSync(indexHtmlPath, 'utf-8');
+    let html = await Bun.file(indexHtmlPath).text();
     const ep = findAppEntryPoint(buildResult.outputs, resolvedConfig.codeSplitGroups);
 
     const cssReplacements: Record<string, string> = {};
@@ -545,22 +530,21 @@ export async function runBuild(resolvedConfig: ResolvedConfig): Promise<void> {
         const href = match[1];
         const cssFilePath = path.resolve(root, href.replace(/^\//, ''));
         if (!fs.existsSync(cssFilePath)) continue;
-        const rawCss = fs.readFileSync(cssFilePath, 'utf-8');
+        const rawCss = await Bun.file(cssFilePath).text();
         const compiled = await resolvedConfig.cssTransform(rawCss, cssFilePath);
         const finalCss = typeof compiled === 'string' ? compiled : rawCss;
-        const hash = crypto.createHash('sha256').update(finalCss).digest('hex').slice(0, 8);
+        const hash = new Bun.CryptoHasher('sha256').update(finalCss).digest('hex').slice(0, 8);
         const baseName = path.basename(cssFilePath, '.css');
         const cssRelPath = `assets/${baseName}-${hash}.css`;
         const cssOutPath = path.join(outDir, cssRelPath);
-        fs.mkdirSync(path.dirname(cssOutPath), { recursive: true });
-        fs.writeFileSync(cssOutPath, finalCss, 'utf-8');
+        await Bun.write(cssOutPath, finalCss);
         cssReplacements[href] = `/${cssRelPath}`;
       }
     }
 
     const entryJs = ep ? '/' + path.relative(outDir, ep.path).replace(/\\/g, '/') : '/index.js';
     html = transformIndexHtml(html, { entryJs, entrySrcPath, cssReplacements, buildTimeUnix, mode: 'production' });
-    fs.writeFileSync(path.join(outDir, 'index.html'), html, 'utf-8');
+    await Bun.write(path.join(outDir, 'index.html'), html);
     logBox(`[bun-as-vite:build] Generated build/index.html → entry: ${entryJs}`, 'success');
   }
 
@@ -885,7 +869,7 @@ export async function runDev(resolvedConfig: ResolvedConfig): Promise<void> {
         const srcFile = path.join(root, pathname);
         if (fs.existsSync(srcFile) && !fs.statSync(srcFile).isDirectory()) {
           if (pathname.endsWith('.css') && typeof resolvedConfig.cssTransform === 'function') {
-            const rawCss = fs.readFileSync(srcFile, 'utf-8');
+            const rawCss = await Bun.file(srcFile).text();
             const compiled = await resolvedConfig.cssTransform(rawCss, srcFile);
             if (typeof compiled === 'string') {
               return new Response(compiled, {

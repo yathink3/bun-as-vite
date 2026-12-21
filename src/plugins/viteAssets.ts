@@ -62,9 +62,9 @@ export function viteAssetsPlugin(options: ViteAssetsPluginOptions = {}): BavPlug
           });
 
           build.onLoad({ filter: /.*/, namespace: 'bav-url-asset' }, async (args) => {
-            let contents: any = fs.readFileSync(args.path);
+            let contents: any = await Bun.file(args.path).bytes();
             if (typeof options.transformUrl === 'function') {
-              const transformed = await options.transformUrl(contents, args.path, ctx);
+              const transformed = await options.transformUrl(Buffer.from(contents), args.path, ctx);
               if (transformed !== null && transformed !== undefined) {
                 contents = typeof transformed === 'string' ? Buffer.from(transformed, 'utf8') : transformed;
               }
@@ -83,7 +83,7 @@ export function viteAssetsPlugin(options: ViteAssetsPluginOptions = {}): BavPlug
           });
 
           build.onLoad({ filter: /.*/, namespace: 'bav-inline-asset' }, async (args) => {
-            let text = fs.readFileSync(args.path, 'utf8');
+            let text = await Bun.file(args.path).text();
             if (transformInlineCss && args.path.endsWith('.css')) {
               if (typeof ctx.config.cssTransform === 'function') {
                 const transformed = await ctx.config.cssTransform(text, args.path);
