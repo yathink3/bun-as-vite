@@ -1,6 +1,6 @@
 {
   "name": "bun-as-vite",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Run Vite-configured React and web apps on Bun natively with zero config rewrite. Full drop-in replacement for Vite defineConfig with Bun.build and Bun.serve.",
   "type": "module",
   "main": "./dist/index.js",
@@ -66,6 +66,10 @@
     "./postcss-shadow-dom": {
       "types": "./dist/plugins/postcssShadowDom.d.ts",
       "import": "./dist/plugins/postcssShadowDom.js"
+    },
+    "./pwa-workbox": {
+      "types": "./dist/plugins/pwaWorkbox.d.ts",
+      "import": "./dist/plugins/pwaWorkbox.js"
     },
     "./plugins": {
       "types": "./dist/plugins/index.d.ts",

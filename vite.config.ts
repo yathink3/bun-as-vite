@@ -21,6 +21,7 @@ export default defineConfig({
         'plugins/viteAssets': resolve(import.meta.dirname, 'src/plugins/viteAssets.ts'),
         'plugins/cssToCdn': resolve(import.meta.dirname, 'src/plugins/cssToCdn.ts'),
         'plugins/postcssShadowDom': resolve(import.meta.dirname, 'src/plugins/postcssShadowDom.ts'),
+        'plugins/pwaWorkbox': resolve(import.meta.dirname, 'src/plugins/pwaWorkbox.ts'),
         cli: resolve(import.meta.dirname, 'src/cli.ts'),
       },
       formats: ['es'],

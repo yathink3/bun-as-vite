@@ -27,6 +27,7 @@ export {
   viteAssetsPlugin,
   cssToCdnPlugin,
   postcssShadowDomTailwindPlugin,
+  pwaWorkboxPlugin,
   wrapPlugin,
 } from './plugins/index';
 

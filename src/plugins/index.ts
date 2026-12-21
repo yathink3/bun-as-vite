@@ -15,6 +15,7 @@
  * - Vite asset query imports (`viteAssetsPlugin` / `viteAssets`)
  * - CDN stylesheet rewriting (`cssToCdnPlugin` / `csstoCdn`)
  * - Shadow DOM Tailwind PostCSS transform (`postcssShadowDomTailwindPlugin` / `postcssShadowDom`)
+ * - PWA Workbox service worker generator (`pwaWorkboxPlugin` / `pwaWorkbox`)
  * - Config creation & plugin wrapping helpers (`createBunConfig`, `wrapPlugin`)
  *
  * @module plugins
@@ -43,5 +44,11 @@ export {
   postcssShadowDomTailwindPlugin as postcssShadowDom,
   type PostcssShadowDomOptions,
 } from './postcssShadowDom';
+export {
+  default as pwaWorkboxPlugin,
+  pwaWorkboxPlugin as pwaWorkbox,
+  type PwaWorkboxPluginOptions,
+  type PwaInjectManifestOptions,
+} from './pwaWorkbox';
 export { createBunConfig, wrapPlugin } from './shims';
 

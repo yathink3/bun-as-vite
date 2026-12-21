@@ -1,4 +1,3 @@
-import fs from 'fs';
 import path from 'path';
 import type { BavPlugin, PluginContext } from '../types';
 
@@ -45,8 +44,9 @@ async function readEnvValue(root: string, mode: string, key: string): Promise<st
   ];
 
   for (const file of envFiles) {
-    if (!fs.existsSync(file)) continue;
-    const text = await Bun.file(file).text();
+    const envFile = Bun.file(file);
+    if (!(await envFile.exists())) continue;
+    const text = await envFile.text();
     for (const line of text.split('\n')) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith('#')) continue;
