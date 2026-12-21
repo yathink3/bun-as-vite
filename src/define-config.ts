@@ -206,8 +206,16 @@ function buildDefineMap(
 
 // ─── HTML helpers ─────────────────────────────────────────────────────────────
 
-function detectEntrypoint(root: string, srcDir: string): string {
-  const indexHtmlPath = path.resolve(root, 'index.html');
+function resolveIndexHtml(root: string, publicDir?: string): string {
+  const rootHtml = path.resolve(root, 'index.html');
+  if (fs.existsSync(rootHtml)) return rootHtml;
+  const publicHtml = path.resolve(publicDir || path.join(root, 'public'), 'index.html');
+  if (fs.existsSync(publicHtml)) return publicHtml;
+  return rootHtml;
+}
+
+function detectEntrypoint(root: string, srcDir: string, publicDir?: string): string {
+  const indexHtmlPath = resolveIndexHtml(root, publicDir);
   if (fs.existsSync(indexHtmlPath)) {
     const html = fs.readFileSync(indexHtmlPath, 'utf-8');
     const match = html.match(/<script[^>]*type=["']module["'][^>]*src=["'](\/src\/[^"']+)["'][^>]*><\/script>/i);
@@ -246,15 +254,29 @@ function transformIndexHtml(
   }
 ): string {
   const isProd = mode === 'production';
+  html = html.replace(/%PUBLIC_URL%/g, '');
   if (entryJs) {
+    let entryInjected = false;
     if (entrySrcPath) {
       const re = new RegExp(`<script[^>]*type=["']module["'][^>]*src=["']${escapeRegExp(entrySrcPath)}["'][^>]*><\\/script>`, 'i');
-      html = html.replace(re, `<script type="module" src="${entryJs}"></script>`);
+      if (re.test(html)) {
+        html = html.replace(re, `<script type="module" src="${entryJs}"></script>`);
+        entryInjected = true;
+      }
     }
-    html = html.replace(
-      /<script[^>]*type=["']module["'][^>]*src=["']\/src\/(index|main)\.(jsx|tsx|js|ts)["'][^>]*><\/script>/i,
-      `<script type="module" src="${entryJs}"></script>`
-    );
+    const defaultEntryRe = /<script[^>]*type=["']module["'][^>]*src=["']\/src\/(index|main)\.(jsx|tsx|js|ts)["'][^>]*><\/script>/i;
+    if (defaultEntryRe.test(html)) {
+      html = html.replace(defaultEntryRe, `<script type="module" src="${entryJs}"></script>`);
+      entryInjected = true;
+    }
+    if (!entryInjected) {
+      const scriptTag = `<script type="module" src="${entryJs}"></script>`;
+      if (/<\/body>/i.test(html)) {
+        html = html.replace(/<\/body>/i, `  ${scriptTag}\n</body>`);
+      } else {
+        html += `\n${scriptTag}\n`;
+      }
+    }
   }
   if (cssReplacements) {
     for (const [srcHref, outHref] of Object.entries(cssReplacements)) {
@@ -467,7 +489,7 @@ export async function runBuild(resolvedConfig: ResolvedConfig): Promise<void> {
   fs.mkdirSync(outDir, { recursive: true });
 
   const envVars = loadEnvFile(root, 'production');
-  const mainEntry = resolvedConfig.entrypoint || detectEntrypoint(root, srcDir);
+  const mainEntry = resolvedConfig.entrypoint || detectEntrypoint(root, srcDir, publicDir);
   const entrySrcPath = '/' + path.relative(root, mainEntry).replace(/\\/g, '/');
   const entrypoints = [mainEntry, ...(resolvedConfig.extraEntrypoints || [])];
   const sourcemapMode =
@@ -517,7 +539,7 @@ export async function runBuild(resolvedConfig: ResolvedConfig): Promise<void> {
     logBox('[bun-as-vite:build] Copied public/ → build/', 'success');
   }
 
-  const indexHtmlPath = path.resolve(root, 'index.html');
+  const indexHtmlPath = resolveIndexHtml(root, publicDir);
   if (fs.existsSync(indexHtmlPath)) {
     let html = await Bun.file(indexHtmlPath).text();
     const ep = findAppEntryPoint(buildResult.outputs, resolvedConfig.codeSplitGroups);
@@ -734,7 +756,7 @@ export async function runDev(resolvedConfig: ResolvedConfig): Promise<void> {
   const isWatch = Boolean(resolvedConfig.watch);
 
   const devDir = path.resolve(root, '.bun-dev');
-  const indexHtmlPath = path.resolve(root, 'index.html');
+  const indexHtmlPath = resolveIndexHtml(root, publicDir);
   const proxyRules = resolvedConfig.proxyRules || [];
   const rewrites = resolvedConfig.rewrites || [];
 
@@ -753,7 +775,7 @@ export async function runDev(resolvedConfig: ResolvedConfig): Promise<void> {
     }
   }
 
-  const mainEntry = resolvedConfig.entrypoint || detectEntrypoint(root, srcDir);
+  const mainEntry = resolvedConfig.entrypoint || detectEntrypoint(root, srcDir, publicDir);
   const entrySrcPath = '/' + path.relative(root, mainEntry).replace(/\\/g, '/');
   const entrypoints = [mainEntry, ...(resolvedConfig.extraEntrypoints || [])];
 
