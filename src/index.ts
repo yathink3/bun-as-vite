@@ -24,6 +24,7 @@ export {
   customConfigPlugin,
   envLoaderPlugin,
   buildScorerPlugin,
+  viteAssetsPlugin,
   wrapPlugin,
 } from './plugins/index';
 

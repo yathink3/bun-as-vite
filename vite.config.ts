@@ -18,6 +18,7 @@ export default defineConfig({
         'plugins/legacyConfig': resolve(import.meta.dirname, 'src/plugins/legacyConfig.ts'),
         'plugins/publicCssManage': resolve(import.meta.dirname, 'src/plugins/publicCssManage.ts'),
         'plugins/buildLogModifier': resolve(import.meta.dirname, 'src/plugins/buildLogModifier.ts'),
+        'plugins/viteAssets': resolve(import.meta.dirname, 'src/plugins/viteAssets.ts'),
         cli: resolve(import.meta.dirname, 'src/cli.ts'),
       },
       formats: ['es'],

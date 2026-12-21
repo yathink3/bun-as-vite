@@ -1,6 +1,6 @@
 {
   "name": "bun-as-vite",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Run Vite-configured React and web apps on Bun natively with zero config rewrite. Full drop-in replacement for Vite defineConfig with Bun.build and Bun.serve.",
   "type": "module",
   "main": "./dist/index.js",
@@ -54,6 +54,10 @@
     "./bun-plugin": {
       "types": "./dist/plugins/bunPlugin.d.ts",
       "import": "./dist/plugins/bunPlugin.js"
+    },
+    "./vite-assets": {
+      "types": "./dist/plugins/viteAssets.d.ts",
+      "import": "./dist/plugins/viteAssets.js"
     },
     "./plugins": {
       "types": "./dist/plugins/index.d.ts",

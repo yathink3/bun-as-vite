@@ -9,6 +9,11 @@ export interface EnvLoaderPluginOptions {
    * @default ['VITE_', 'BASE_']
    */
   prefixes?: string[];
+  /**
+   * When true, also defines `process.env.NODE_ENV` and `process.env.<KEY>` for matching prefixes.
+   * @default false
+   */
+  processEnv?: boolean;
 }
 
 /**
@@ -38,7 +43,10 @@ export function envLoaderPlugin(options: EnvLoaderPluginOptions = {}): BavPlugin
 
     configBun(ctx: PluginContext) {
       const prefixes = options.prefixes || ['VITE_', 'BASE_'];
-      ctx.config.envPrefixes = [...(ctx.config.envPrefixes || []), ...prefixes];
+      ctx.config.envPrefixes = [...new Set([...(ctx.config.envPrefixes || []), ...prefixes])];
+      if (options.processEnv) {
+        ctx.config.exposeProcessEnv = true;
+      }
     },
   };
 }

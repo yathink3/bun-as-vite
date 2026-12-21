@@ -1,5 +1,6 @@
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import zlib from 'zlib';
 import type { BunPlugin } from 'bun';
 import { MIME_TYPES } from './utils/mime';
@@ -161,9 +162,13 @@ function buildDefineMap(
   envVars: Record<string, string>,
   mode: string,
   buildTimeUnix: string,
-  userDefine: Record<string, any> = {}
+  userDefine: Record<string, any> = {},
+  options: { envPrefixes?: string[]; exposeProcessEnv?: boolean } = {}
 ): Record<string, string> {
   const isProd = mode === 'production';
+  const prefixes = options.envPrefixes?.length ? options.envPrefixes : ['VITE_', 'BASE_'];
+  const matchesPrefix = (key: string) => prefixes.some((p) => key.startsWith(p));
+
   const define: Record<string, string> = {
     global: 'globalThis',
     'import.meta.env.PROD': isProd ? 'true' : 'false',
@@ -173,11 +178,28 @@ function buildDefineMap(
     'import.meta.env.VITE_APP_ENV': JSON.stringify(isProd ? 'production' : 'development'),
     'import.meta.env.BASE_URL': '"/"',
   };
-  for (const [key, val] of Object.entries(envVars)) {
-    if (key.startsWith('VITE_') || key.startsWith('BASE_')) {
-      define[`import.meta.env.${key}`] = JSON.stringify(val);
+
+  if (options.exposeProcessEnv) {
+    define['process.env.NODE_ENV'] = JSON.stringify(mode);
+  }
+
+  // Merge .env values first, then let real process.env override if present
+  const mergedEnv: Record<string, string> = { ...envVars };
+  for (const [key, val] of Object.entries(process.env)) {
+    if (val !== undefined && matchesPrefix(key)) {
+      mergedEnv[key] = val;
     }
   }
+
+  for (const [key, val] of Object.entries(mergedEnv)) {
+    if (matchesPrefix(key)) {
+      define[`import.meta.env.${key}`] = JSON.stringify(val);
+      if (options.exposeProcessEnv) {
+        define[`process.env.${key}`] = JSON.stringify(val);
+      }
+    }
+  }
+
   for (const [key, val] of Object.entries(userDefine)) {
     define[key] = typeof val === 'string' ? val : JSON.stringify(val);
   }
@@ -186,16 +208,61 @@ function buildDefineMap(
 
 // ─── HTML helpers ─────────────────────────────────────────────────────────────
 
+function detectEntrypoint(root: string, srcDir: string): string {
+  const indexHtmlPath = path.resolve(root, 'index.html');
+  if (fs.existsSync(indexHtmlPath)) {
+    const html = fs.readFileSync(indexHtmlPath, 'utf-8');
+    const match = html.match(/<script[^>]*type=["']module["'][^>]*src=["'](\/src\/[^"']+)["'][^>]*><\/script>/i);
+    if (match?.[1]) {
+      const candidate = path.resolve(root, match[1].replace(/^\//, ''));
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+
+  for (const name of ['main.jsx', 'main.tsx', 'main.js', 'main.ts', 'index.jsx', 'index.tsx', 'index.js', 'index.ts']) {
+    const candidate = path.resolve(srcDir, name);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+
+  return path.resolve(srcDir, 'index.jsx');
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function transformIndexHtml(
   html: string,
-  { entryJs, buildTimeUnix, mode }: { entryJs: string; buildTimeUnix: string; mode: string }
+  {
+    entryJs,
+    entrySrcPath,
+    cssReplacements,
+    buildTimeUnix,
+    mode,
+  }: {
+    entryJs: string;
+    entrySrcPath?: string;
+    cssReplacements?: Record<string, string>;
+    buildTimeUnix: string;
+    mode: string;
+  }
 ): string {
   const isProd = mode === 'production';
   if (entryJs) {
+    if (entrySrcPath) {
+      const re = new RegExp(`<script[^>]*type=["']module["'][^>]*src=["']${escapeRegExp(entrySrcPath)}["'][^>]*><\\/script>`, 'i');
+      html = html.replace(re, `<script type="module" src="${entryJs}"></script>`);
+    }
     html = html.replace(
-      /<script type="module" src="\/src\/index\.(jsx|tsx|js|ts)"><\/script>/,
+      /<script[^>]*type=["']module["'][^>]*src=["']\/src\/(index|main)\.(jsx|tsx|js|ts)["'][^>]*><\/script>/i,
       `<script type="module" src="${entryJs}"></script>`
     );
+  }
+  if (cssReplacements) {
+    for (const [srcHref, outHref] of Object.entries(cssReplacements)) {
+      const re = new RegExp(`<link[^>]*rel=["']stylesheet["'][^>]*href=["']${escapeRegExp(srcHref)}["'][^>]*\\/?>`, 'i');
+      html = html.replace(re, `<link rel="stylesheet" href="${outHref}" />`);
+    }
   }
   html = html
     .replace(/window\.xfebt = import\.meta\.env\.VITE_APP_BUILD_TIME;/, `window.xfebt = ${JSON.stringify(buildTimeUnix)};`)
@@ -415,7 +482,8 @@ export async function runBuild(resolvedConfig: ResolvedConfig): Promise<void> {
   fs.mkdirSync(outDir, { recursive: true });
 
   const envVars = loadEnvFile(root, 'production');
-  const mainEntry = resolvedConfig.entrypoint || path.resolve(srcDir, 'index.jsx');
+  const mainEntry = resolvedConfig.entrypoint || detectEntrypoint(root, srcDir);
+  const entrySrcPath = '/' + path.relative(root, mainEntry).replace(/\\/g, '/');
   const entrypoints = [mainEntry, ...(resolvedConfig.extraEntrypoints || [])];
   const sourcemapMode =
     resolvedConfig.rawConfig?.build?.sourcemap === true
@@ -446,7 +514,10 @@ export async function runBuild(resolvedConfig: ResolvedConfig): Promise<void> {
     sourcemap: sourcemapMode,
     naming: resolvedConfig.naming,
     publicPath,
-    define: buildDefineMap(envVars, 'production', buildTimeUnix, define),
+    define: buildDefineMap(envVars, 'production', buildTimeUnix, define, {
+      envPrefixes: resolvedConfig.envPrefixes,
+      exposeProcessEnv: resolvedConfig.exposeProcessEnv,
+    }),
     ...resolvedConfig.extraBuildProps,
   });
 
@@ -466,8 +537,29 @@ export async function runBuild(resolvedConfig: ResolvedConfig): Promise<void> {
     let html = fs.readFileSync(indexHtmlPath, 'utf-8');
     const ep = findAppEntryPoint(buildResult.outputs, resolvedConfig.codeSplitGroups);
 
+    const cssReplacements: Record<string, string> = {};
+    if (typeof resolvedConfig.cssTransform === 'function') {
+      const linkRegex = /<link[^>]*rel=["']stylesheet["'][^>]*href=["'](\/src\/[^"']+\.css)["'][^>]*\/?>/gi;
+      let match: RegExpExecArray | null;
+      while ((match = linkRegex.exec(html)) !== null) {
+        const href = match[1];
+        const cssFilePath = path.resolve(root, href.replace(/^\//, ''));
+        if (!fs.existsSync(cssFilePath)) continue;
+        const rawCss = fs.readFileSync(cssFilePath, 'utf-8');
+        const compiled = await resolvedConfig.cssTransform(rawCss, cssFilePath);
+        const finalCss = typeof compiled === 'string' ? compiled : rawCss;
+        const hash = crypto.createHash('sha256').update(finalCss).digest('hex').slice(0, 8);
+        const baseName = path.basename(cssFilePath, '.css');
+        const cssRelPath = `assets/${baseName}-${hash}.css`;
+        const cssOutPath = path.join(outDir, cssRelPath);
+        fs.mkdirSync(path.dirname(cssOutPath), { recursive: true });
+        fs.writeFileSync(cssOutPath, finalCss, 'utf-8');
+        cssReplacements[href] = `/${cssRelPath}`;
+      }
+    }
+
     const entryJs = ep ? '/' + path.relative(outDir, ep.path).replace(/\\/g, '/') : '/index.js';
-    html = transformIndexHtml(html, { entryJs, buildTimeUnix, mode: 'production' });
+    html = transformIndexHtml(html, { entryJs, entrySrcPath, cssReplacements, buildTimeUnix, mode: 'production' });
     fs.writeFileSync(path.join(outDir, 'index.html'), html, 'utf-8');
     logBox(`[bun-as-vite:build] Generated build/index.html → entry: ${entryJs}`, 'success');
   }
@@ -645,7 +737,8 @@ export async function runDev(resolvedConfig: ResolvedConfig): Promise<void> {
     }
   }
 
-  const mainEntry = resolvedConfig.entrypoint || path.resolve(srcDir, 'index.jsx');
+  const mainEntry = resolvedConfig.entrypoint || detectEntrypoint(root, srcDir);
+  const entrySrcPath = '/' + path.relative(root, mainEntry).replace(/\\/g, '/');
   const entrypoints = [mainEntry, ...(resolvedConfig.extraEntrypoints || [])];
 
   async function rebuild() {
@@ -672,7 +765,10 @@ export async function runDev(resolvedConfig: ResolvedConfig): Promise<void> {
         splitting: resolvedConfig.splitting ?? true,
         naming: resolvedConfig.naming,
         publicPath: devPublicPath,
-        define: buildDefineMap(loadEnvFile(root, 'development'), 'development', buildTimeUnix, define),
+        define: buildDefineMap(loadEnvFile(root, 'development'), 'development', buildTimeUnix, define, {
+          envPrefixes: resolvedConfig.envPrefixes,
+          exposeProcessEnv: resolvedConfig.exposeProcessEnv,
+        }),
         ...resolvedConfig.extraBuildProps,
         outdir: devDir,
       });
@@ -705,7 +801,7 @@ export async function runDev(resolvedConfig: ResolvedConfig): Promise<void> {
   function getIndexHtml(): string {
     const buildTimeUnix = Math.floor(Date.now() / 1000).toString();
     let html = fs.readFileSync(indexHtmlPath, 'utf-8');
-    html = transformIndexHtml(html, { entryJs, buildTimeUnix, mode: 'development' });
+    html = transformIndexHtml(html, { entryJs, entrySrcPath, buildTimeUnix, mode: 'development' });
     if (isWatch) html = injectHmrClient(html);
     return html;
   }
@@ -778,8 +874,28 @@ export async function runDev(resolvedConfig: ResolvedConfig): Promise<void> {
       }
 
       if (pathname.startsWith('/src/')) {
+        if (pathname === entrySrcPath && entryJs) {
+          return new Response(`import ${JSON.stringify(entryJs)};\n`, {
+            headers: {
+              'Content-Type': 'text/javascript; charset=utf-8',
+              'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+            },
+          });
+        }
         const srcFile = path.join(root, pathname);
         if (fs.existsSync(srcFile) && !fs.statSync(srcFile).isDirectory()) {
+          if (pathname.endsWith('.css') && typeof resolvedConfig.cssTransform === 'function') {
+            const rawCss = fs.readFileSync(srcFile, 'utf-8');
+            const compiled = await resolvedConfig.cssTransform(rawCss, srcFile);
+            if (typeof compiled === 'string') {
+              return new Response(compiled, {
+                headers: {
+                  'Content-Type': 'text/css; charset=utf-8',
+                  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+                },
+              });
+            }
+          }
           return serveFile(srcFile, { isDev: true });
         }
       }
@@ -938,6 +1054,9 @@ export function defineConfig(configOrFactory: ConfigFactory | UserConfig): BunAs
         }
       : null;
 
+    // Expose resolved CSS transform pipeline to any bun native plugins registered in configBun
+    bunConfig.cssTransform = cssTransform;
+
     // Merge alias: user-defined aliases take precedence; plugins can add extras via config.alias
     const userAlias: Record<string, string> = {};
     if (rawConfig.resolve?.alias) {
@@ -1054,6 +1173,9 @@ export function defineConfig(configOrFactory: ConfigFactory | UserConfig): BunAs
       entrypoint: bunConfig.entrypoint,
       extraEntrypoints: bunConfig.extraEntrypoints || [],
       codeSplitGroups: bunConfig.codeSplitGroups || [],
+      envPrefixes: bunConfig.envPrefixes,
+      exposeProcessEnv: bunConfig.exposeProcessEnv,
+      cssTransform,
       extraBuildProps,
       rawConfig,
     };

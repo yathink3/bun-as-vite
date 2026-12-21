@@ -190,6 +190,14 @@ export interface BunConfig {
    * Allowed environment variable prefixes exposed to `import.meta.env`.
    */
   envPrefixes?: string[];
+  /**
+   * When true, also exposes `process.env.NODE_ENV` and matching `process.env.<KEY>` variables.
+   */
+  exposeProcessEnv?: boolean;
+  /**
+   * Optional CSS transform runner exposed to plugins (populated by defineConfig).
+   */
+  cssTransform?: ((rawCss: string, filePath: string) => Promise<string | null> | string | null) | null;
 }
 
 /**
@@ -519,6 +527,12 @@ export interface ResolvedConfig {
   extraEntrypoints: string[];
   /** Code splitting groups */
   codeSplitGroups: CodeSplitGroup[];
+  /** Allowed environment variable prefixes exposed to import.meta.env */
+  envPrefixes?: string[];
+  /** Whether to also expose process.env.NODE_ENV and matching process.env.<KEY> defines */
+  exposeProcessEnv?: boolean;
+  /** Resolved CSS transform pipeline (from cssTransformChain + plugin cssTransform hooks) */
+  cssTransform?: ((rawCss: string, filePath: string) => Promise<string | null> | string | null) | null;
   /** Extra properties passed to Bun.build */
   extraBuildProps: Record<string, any>;
   /** The original raw user configuration */

@@ -12,6 +12,7 @@
  * - Build log modification (`buildLogModifierPlugin` / `buildLogModifier`)
  * - Legacy Vite/CRA configuration (`legacyConfigPlugin` / `legacyConfig`)
  * - Public CSS management (`publicCssManagePlugin` / `publicCssManage`)
+ * - Vite asset query imports (`viteAssetsPlugin` / `viteAssets`)
  * - Config creation & plugin wrapping helpers (`createBunConfig`, `wrapPlugin`)
  *
  * @module plugins
@@ -33,5 +34,6 @@ export { default as bunAsVite, bunAsVite as bunPlugin, type BunAsViteOptions } f
 export { default as buildLogModifierPlugin, buildLogModifierPlugin as buildLogModifier, type BuildLogModifierOptions } from './buildLogModifier';
 export { default as legacyConfigPlugin, legacyConfigPlugin as legacyConfig } from './legacyConfig';
 export { default as publicCssManagePlugin, publicCssManagePlugin as publicCssManage, type PublicCssManageOptions } from './publicCssManage';
+export { default as viteAssetsPlugin, viteAssetsPlugin as viteAssets, type ViteAssetsPluginOptions } from './viteAssets';
 export { createBunConfig, wrapPlugin } from './shims';
 
